@@ -1,0 +1,9 @@
+feedparser
+youtube-transcript-api
+yt-dlp
+faster-whisper
+requests
+beautifulsoup4
+ollama
+python-dotenv
+pyyaml

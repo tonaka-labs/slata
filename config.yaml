@@ -1,0 +1,30 @@
+youtube_channels:
+  # 채널 ID 찾는 법: 유튜브 채널 페이지 → 우클릭 → 페이지 소스 → "channel_id" 검색
+  - name: "Fireship"
+    id: "UCVHFbw7woebKtfvug_iL1tA"
+    category: "AI/Web Dev"
+  - name: "Theo - t3.gg"
+    id: ""  # 채널 ID 입력 필요
+    category: "JS/TS/React"
+  - name: "The Primeagen"
+    id: ""  # 채널 ID 입력 필요
+    category: "Go/Dev"
+  - name: "AI Explained"
+    id: ""  # 채널 ID 입력 필요
+    category: "AI"
+  - name: "Matt Wolfe"
+    id: ""  # 채널 ID 입력 필요
+    category: "AI Tools"
+
+sources:
+  github_trending: true
+  hacker_news: true
+  hn_limit: 5
+
+digest:
+  lookback_hours: 24
+  transcript_languages:
+    - "ko"
+    - "en"
+  whisper_model: "medium"  # tiny / base / small / medium / large-v3
+  ollama_model: "gemma4:26b"
