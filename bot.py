@@ -3,6 +3,7 @@ import os
 import time
 import yaml
 import logging
+import logging.handlers
 import requests
 from pathlib import Path
 from dotenv import load_dotenv
@@ -13,11 +14,11 @@ from src.bot_handler import handle_message
 
 LOG_DIR = Path(__file__).parent / "data" / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
-logging.basicConfig(
-    filename=LOG_DIR / "bot.log",
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
+_handler = logging.handlers.TimedRotatingFileHandler(
+    LOG_DIR / "bot.log", when="midnight", backupCount=7, encoding="utf-8"
 )
+_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
 
 config = yaml.safe_load((Path(__file__).parent / "config.yaml").read_text())
 

@@ -24,7 +24,7 @@ def _save_cache(seen: set):
     CACHE_FILE.write_text(json.dumps(list(seen)))
 
 
-def fetch_youtube(channels: list, lookback_hours: int, transcript_languages: list) -> list:
+def fetch_youtube(channels: list, lookback_hours: int, transcript_languages: list, whisper_model: str = "medium") -> list:
     seen = _load_cache()
     cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
     results = []
@@ -49,7 +49,7 @@ def fetch_youtube(channels: list, lookback_hours: int, transcript_languages: lis
                 if pub_dt < cutoff:
                     continue
 
-            transcript_text = _get_transcript(video_id, transcript_languages)
+            transcript_text = _get_transcript(video_id, transcript_languages, whisper_model)
             if not transcript_text:
                 continue
 
@@ -57,7 +57,7 @@ def fetch_youtube(channels: list, lookback_hours: int, transcript_languages: lis
             results.append({
                 "type": "youtube",
                 "channel": ch["name"],
-                "category": ch.get("category", ""),
+                "folder": ch.get("folder", ""),
                 "title": entry.get("title", ""),
                 "url": entry.get("link", ""),
                 "transcript": transcript_text,
@@ -73,7 +73,11 @@ def _get_transcript(video_id: str, languages: list, whisper_model: str = "medium
         transcript = api.fetch(video_id, languages=languages)
         return " ".join(t.text for t in transcript)
     except Exception:
+        pass
+    try:
         return _transcribe_audio(video_id, whisper_model)
+    except Exception:
+        return ""
 
 
 def _transcribe_audio(video_id: str, whisper_model: str) -> str:
@@ -81,6 +85,15 @@ def _transcribe_audio(video_id: str, whisper_model: str) -> str:
     from faster_whisper import WhisperModel
 
     url = f"https://www.youtube.com/watch?v={video_id}"
+
+    with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+        try:
+            info = ydl.extract_info(url, download=False)
+        except Exception:
+            return ""
+        if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming", "post_live"):
+            return ""
+
     with tempfile.TemporaryDirectory() as tmpdir:
         opts = {
             "format": "bestaudio/best",
@@ -104,24 +117,34 @@ def fetch_github_trending() -> list:
     try:
         res = requests.get("https://github.com/trending", timeout=10)
         soup = BeautifulSoup(res.text, "html.parser")
-        repos = soup.select("article.Box-row")[:5]
         results = []
-        for repo in repos:
+        for repo in soup.select("article.Box-row")[:5]:
             name_el = repo.select_one("h2 a")
             desc_el = repo.select_one("p")
             if not name_el:
                 continue
             name = name_el.get_text(strip=True).replace("\n", "").replace(" ", "")
-            desc = desc_el.get_text(strip=True) if desc_el else ""
             results.append({
                 "type": "github",
                 "name": name,
-                "description": desc,
+                "description": desc_el.get_text(strip=True) if desc_el else "",
                 "url": f"https://github.com{name_el['href']}",
             })
         return results
     except Exception:
         return []
+
+
+def _fetch_article_text(url: str, max_chars: int = 4000) -> str:
+    try:
+        res = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        res.raise_for_status()
+        soup = BeautifulSoup(res.text, "html.parser")
+        for tag in soup(["script", "style", "nav", "header", "footer", "aside"]):
+            tag.decompose()
+        return " ".join(soup.get_text(separator=" ").split())[:max_chars]
+    except Exception:
+        return ""
 
 
 def fetch_hacker_news(limit: int = 5) -> list:
@@ -130,15 +153,16 @@ def fetch_hacker_news(limit: int = 5) -> list:
             f"https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage={limit}",
             timeout=10,
         )
-        hits = res.json().get("hits", [])
-        return [
-            {
+        results = []
+        for h in res.json().get("hits", []):
+            url = h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}"
+            results.append({
                 "type": "hn",
                 "title": h.get("title", ""),
-                "url": h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}",
+                "url": url,
                 "points": h.get("points", 0),
-            }
-            for h in hits
-        ]
+                "content": _fetch_article_text(url),
+            })
+        return results
     except Exception:
         return []

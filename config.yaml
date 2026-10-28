@@ -1,24 +1,24 @@
 youtube_channels:
   # 채널 ID 찾는 법: 유튜브 채널 페이지 → 우클릭 → 페이지 소스 → "channel_id" 검색
   - name: "Fireship"
-    id: "UCVHFbw7woebKtfvug_iL1tA"
-    category: "AI/Web Dev"
+    id: "UCsBjURrPoezykLs9EqgamOA"
+    folder: "AI & LLM"
   - name: "Theo - t3.gg"
-    id: ""  # 채널 ID 입력 필요
-    category: "JS/TS/React"
+    id: "UCbRP3c757lWg9M-U7TyEkXA"
+    folder: "Web & Frontend"
   - name: "The Primeagen"
-    id: ""  # 채널 ID 입력 필요
-    category: "Go/Dev"
+    id: "UC8ENHE5xdFSwx71u3fDH5Xw"
+    folder: "Languages"
   - name: "AI Explained"
-    id: ""  # 채널 ID 입력 필요
-    category: "AI"
+    id: "UCNJ1Ymd5yFuUPtn21xtRbbw"
+    folder: "AI & LLM"
   - name: "Matt Wolfe"
-    id: ""  # 채널 ID 입력 필요
-    category: "AI Tools"
+    id: "UC5Wz4fFacYuON6IKbhSa7Zw"
+    folder: "AI & LLM"
 
 sources:
-  github_trending: true
-  hacker_news: true
+  github_trending: false  # 2026-07-21 수집 중단 (Resources/News 정리)
+  hacker_news: false      # 2026-07-21 수집 중단
   hn_limit: 5
 
 digest:
@@ -27,4 +27,4 @@ digest:
     - "ko"
     - "en"
   whisper_model: "medium"  # tiny / base / small / medium / large-v3
-  ollama_model: "gemma4:26b"
+  # ollama 모델은 model_resolver.py에서 자동 선택 (role: main=gemma/mistral, fast=llama, coding=codellama)

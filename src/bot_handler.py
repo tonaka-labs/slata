@@ -1,8 +1,9 @@
 import re
 import requests
 import os
+from youtube_transcript_api import YouTubeTranscriptApi
 from src.fetcher import _get_transcript, _transcribe_audio
-from src.summarizer import summarize_video, generate_note_title
+from src.summarizer import summarize_video
 from src.obsidian_writer import save_note
 
 YOUTUBE_PATTERN = re.compile(
@@ -15,7 +16,7 @@ def extract_video_id(text: str):
     return match.group(1) if match else None
 
 
-def fetch_video_title(video_id: str) -> str:
+def _fetch_video_title(video_id: str) -> str:
     try:
         res = requests.get(
             f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json",
@@ -26,13 +27,39 @@ def fetch_video_title(video_id: str) -> str:
         return video_id
 
 
-def reply(chat_id: str, text: str):
+def _fetch_chapters(video_id: str) -> list:
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+            info = ydl.extract_info(f"https://youtu.be/{video_id}", download=False)
+            return info.get("chapters") or []
+    except Exception:
+        return []
+
+
+def _split_by_chapters(segments, chapters: list) -> list:
+    return [
+        {
+            "title": ch["title"],
+            "transcript": " ".join(
+                seg.text for seg in segments
+                if ch["start_time"] <= seg.start < ch["end_time"]
+            ),
+        }
+        for ch in chapters
+    ]
+
+
+def _reply(chat_id: str, text: str):
     token = os.getenv("TELEGRAM_BOT_TOKEN")
-    requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
-        timeout=10,
-    )
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
+            timeout=10,
+        )
+    except Exception:
+        pass
 
 
 def handle_message(message: dict, config: dict):
@@ -43,34 +70,37 @@ def handle_message(message: dict, config: dict):
     if not video_id:
         return
 
-    reply(chat_id, "링크 수신")
+    _reply(chat_id, "링크 수신")
 
     languages = config["digest"]["transcript_languages"]
     whisper_model = config["digest"].get("whisper_model", "medium")
-    ollama_model = config["digest"].get("ollama_model", "gemma4:26b")
 
+    segments = None
     try:
-        from youtube_transcript_api import YouTubeTranscriptApi
         api = YouTubeTranscriptApi()
-        fetched = api.fetch(video_id, languages=languages)
-        transcript = " ".join(t.text for t in fetched)
+        segments = list(api.fetch(video_id, languages=languages))
+        transcript = " ".join(t.text for t in segments)
     except Exception:
-        reply(chat_id, "자막 없음, 오디오 분석 중...")
+        _reply(chat_id, "자막 없음, 오디오 분석 중...")
         try:
             transcript = _transcribe_audio(video_id, whisper_model)
         except Exception as e:
-            reply(chat_id, f"오디오 분석 실패: `{e}`")
+            _reply(chat_id, f"오디오 분석 실패: `{e}`")
             return
 
     if not transcript:
-        reply(chat_id, "내용을 가져올 수 없는 영상입니다.")
+        _reply(chat_id, "내용을 가져올 수 없는 영상입니다.")
         return
 
-    reply(chat_id, "분석/요약 중...")
-
+    title = _fetch_video_title(video_id)
     url = f"https://youtu.be/{video_id}"
-    title = fetch_video_title(video_id)
-    summary = summarize_video(title=title, channel="", transcript=transcript, model=ollama_model)
-    note_title = generate_note_title(summary, model=ollama_model)
-    saved_path = save_note(title=note_title, summary=summary, url=url)
-    reply(chat_id, f"요약 완료: `{saved_path}`")
+
+    chapters = _split_by_chapters(segments, _fetch_chapters(video_id)) if segments else []
+    if chapters:
+        _reply(chat_id, f"챕터 {len(chapters)}개 감지 — 분석 중...")
+    else:
+        _reply(chat_id, "분석/요약 중...")
+
+    summary = summarize_video(transcript=transcript, chapters=chapters or None)
+    saved_path = save_note(title=title, summary=summary, url=url)
+    _reply(chat_id, f"요약 완료: `{saved_path}`")
