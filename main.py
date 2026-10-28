@@ -11,7 +11,7 @@ load_dotenv(Path(__file__).parent / ".env")
 
 from src.fetcher import fetch_youtube, fetch_github_trending, fetch_hacker_news
 from src.summarizer import summarize_video, summarize_github, summarize_hn
-from src.obsidian_writer import save_note
+from src.obsidian_writer import save_note, archive_past_quarters
 from src.notifier import send
 
 LOG_DIR = Path(__file__).parent / "data" / "logs"
@@ -31,6 +31,10 @@ def main():
     today = datetime.now().strftime("%Y-%m-%d")
 
     logging.info("Daily digest 시작")
+
+    kept, dropped = archive_past_quarters()
+    if kept or dropped:
+        logging.info(f"분기 롤오버: Archives {kept}개, 삭제 {dropped}개")
 
     videos = fetch_youtube(
         channels=config["youtube_channels"],
@@ -52,7 +56,7 @@ def main():
     for v in videos:
         try:
             summary = summarize_video(v["transcript"])
-            path = save_note(title=v["title"], summary=summary, url=v["url"], folder=v.get("folder", ""))
+            path = save_note(title=v["title"], summary=summary, url=v["url"])
             saved.append(path)
             logging.info(f"저장: {path}")
         except Exception as e:
@@ -60,12 +64,12 @@ def main():
 
     if github_items:
         summary = summarize_github(github_items)
-        path = save_note(title=f"GitHub Trending {today}", summary=summary, folder="Resources/News")
+        path = save_note(title=f"GitHub Trending {today}", summary=summary)
         saved.append(path)
 
     if hn_items:
         summary = summarize_hn(hn_items)
-        path = save_note(title=f"Hacker News {today}", summary=summary, folder="Resources/News")
+        path = save_note(title=f"Hacker News {today}", summary=summary)
         saved.append(path)
 
     lines = [
