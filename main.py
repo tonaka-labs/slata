@@ -2,6 +2,7 @@
 import os
 import yaml
 import logging
+import logging.handlers
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
@@ -15,23 +16,27 @@ from src.notifier import send
 
 LOG_DIR = Path(__file__).parent / "data" / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
-logging.basicConfig(
-    filename=LOG_DIR / "daily-digest.log",
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
+_handler = logging.handlers.TimedRotatingFileHandler(
+    LOG_DIR / "daily-digest.log", when="midnight", backupCount=7, encoding="utf-8"
 )
+_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
 
 
 def main():
     config_path = Path(__file__).parent / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
 
+    digest = config["digest"]
+    today = datetime.now().strftime("%Y-%m-%d")
+
     logging.info("Daily digest 시작")
 
     videos = fetch_youtube(
         channels=config["youtube_channels"],
-        lookback_hours=config["digest"]["lookback_hours"],
-        transcript_languages=config["digest"]["transcript_languages"],
+        lookback_hours=digest["lookback_hours"],
+        transcript_languages=digest["transcript_languages"],
+        whisper_model=digest.get("whisper_model", "medium"),
     )
     logging.info(f"유튜브 영상 {len(videos)}개 수집")
 
@@ -45,27 +50,29 @@ def main():
     saved = []
 
     for v in videos:
-        summary = summarize_video(v["title"], v["channel"], v["transcript"])
-        path = save_note(title=v["title"], summary=summary, url=v["url"])
-        saved.append(path)
-        logging.info(f"저장: {path}")
+        try:
+            summary = summarize_video(v["transcript"])
+            path = save_note(title=v["title"], summary=summary, url=v["url"], folder=v.get("folder", ""))
+            saved.append(path)
+            logging.info(f"저장: {path}")
+        except Exception as e:
+            logging.error(f"영상 처리 실패 '{v['title']}': {e}")
 
     if github_items:
         summary = summarize_github(github_items)
-        today = datetime.now().strftime("%Y-%m-%d")
-        path = save_note(title=f"GitHub Trending {today}", summary=summary)
+        path = save_note(title=f"GitHub Trending {today}", summary=summary, folder="Resources/News")
         saved.append(path)
 
     if hn_items:
         summary = summarize_hn(hn_items)
-        today = datetime.now().strftime("%Y-%m-%d")
-        path = save_note(title=f"Hacker News {today}", summary=summary)
+        path = save_note(title=f"Hacker News {today}", summary=summary, folder="Resources/News")
         saved.append(path)
 
-    today = datetime.now().strftime("%Y.%m.%d")
-    lines = [f"*Slata Daily Digest — {today}*", f"노트 {len(saved)}개 저장 완료"]
-    for p in saved:
-        lines.append(f"• `{p}`")
+    lines = [
+        f"*Slata Daily Digest — {datetime.now().strftime('%Y.%m.%d')}*",
+        f"노트 {len(saved)}개 저장 완료",
+        *[f"• `{p}`" for p in saved],
+    ]
     send("\n".join(lines))
     logging.info("전송 완료")
 
