@@ -12,6 +12,7 @@ load_dotenv(Path(__file__).parent / ".env")
 from src.fetcher import fetch_youtube, fetch_github_trending, fetch_hacker_news
 from src.summarizer import summarize_video, summarize_github, summarize_hn
 from src.obsidian_writer import save_note, archive_past_quarters
+from src.intake import process, absorb
 from src.notifier import send
 
 LOG_DIR = Path(__file__).parent / "data" / "logs"
@@ -52,15 +53,20 @@ def main():
         return
 
     saved = []
+    results = []
 
     for v in videos:
         try:
             summary = summarize_video(v["transcript"])
-            path = save_note(title=v["title"], summary=summary, url=v["url"])
-            saved.append(path)
-            logging.info(f"저장: {path}")
+            r = process(title=v["title"], summary=summary, url=v["url"])
+            results.append(r)
+            if r["note"]:
+                saved.append(r["note"])
+            logging.info(f"분류: {v['title']} → 흡수 {len(r['items'])}, 노트 {r['note']}, 폐기 {bool(r['dropped'])}")
         except Exception as e:
             logging.error(f"영상 처리 실패 '{v['title']}': {e}")
+
+    absorbed = absorb([i for r in results for i in r["items"]])
 
     if github_items:
         summary = summarize_github(github_items)
@@ -72,9 +78,10 @@ def main():
         path = save_note(title=f"Hacker News {today}", summary=summary)
         saved.append(path)
 
+    dropped = sum(1 for r in results if r["dropped"])
     lines = [
         f"*Slata Daily Digest — {datetime.now().strftime('%Y.%m.%d')}*",
-        f"노트 {len(saved)}개 저장 완료",
+        f"영상 {len(results)}개 · Claude 흡수 {absorbed}건 · 옵시디언 {len(saved)}개 · 폐기 {dropped}개",
         *[f"• `{p}`" for p in saved],
     ]
     send("\n".join(lines))
