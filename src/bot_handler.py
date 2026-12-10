@@ -4,7 +4,7 @@ import os
 from youtube_transcript_api import YouTubeTranscriptApi
 from src.fetcher import _get_transcript, _transcribe_audio
 from src.summarizer import summarize_video
-from src.obsidian_writer import save_note
+from src.intake import process, absorb
 
 YOUTUBE_PATTERN = re.compile(
     r"(?:https?://)?(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})"
@@ -102,5 +102,11 @@ def handle_message(message: dict, config: dict):
         _reply(chat_id, "분석/요약 중...")
 
     summary = summarize_video(transcript=transcript, chapters=chapters or None)
-    saved_path = save_note(title=title, summary=summary, url=url)
-    _reply(chat_id, f"요약 완료: `{saved_path}`")
+    r = process(title=title, summary=summary, url=url)
+    absorb(r["items"])
+    parts = []
+    if r["items"]:
+        parts.append(f"Claude 흡수 {len(r['items'])}건")
+    if r["note"]:
+        parts.append(f"옵시디언 `{r['note']}`")
+    _reply(chat_id, "완료: " + (" · ".join(parts) if parts else "쓸 정보가 없어 폐기"))

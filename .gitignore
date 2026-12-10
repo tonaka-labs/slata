@@ -4,3 +4,6 @@ data/logs/
 venv/
 __pycache__/
 *.pyc
+profile.md
+data/
+.DS_Store
