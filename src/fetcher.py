@@ -82,7 +82,6 @@ def _get_transcript(video_id: str, languages: list, whisper_model: str = "medium
 
 def _transcribe_audio(video_id: str, whisper_model: str) -> str:
     import yt_dlp
-    from faster_whisper import WhisperModel
 
     url = f"https://www.youtube.com/watch?v={video_id}"
 
@@ -94,6 +93,18 @@ def _transcribe_audio(video_id: str, whisper_model: str) -> str:
         if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming", "post_live"):
             return ""
 
+    return transcribe_url(url, whisper_model)[0]
+
+
+def transcribe_url(url: str, whisper_model: str) -> tuple[str, dict]:
+    """yt-dlp 가 받을 수 있는 영상 URL(유튜브·인스타 릴스 등)의 음성을 받아 받아쓴다.
+
+    (받아쓴 텍스트, yt-dlp 메타데이터)를 돌려준다. 인스타는 요청을 자주 막으니
+    메타데이터(캡션 등)도 이 한 번의 요청에서 같이 얻는다.
+    """
+    import yt_dlp
+    from faster_whisper import WhisperModel
+
     with tempfile.TemporaryDirectory() as tmpdir:
         opts = {
             "format": "bestaudio/best",
@@ -102,7 +113,7 @@ def _transcribe_audio(video_id: str, whisper_model: str) -> str:
             "quiet": True,
         }
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+            info = ydl.extract_info(url, download=True)
 
         audio_path = next(Path(tmpdir).glob("audio.*"), None)
         if not audio_path:
@@ -110,7 +121,7 @@ def _transcribe_audio(video_id: str, whisper_model: str) -> str:
 
         model = WhisperModel(whisper_model, device="cpu", compute_type="int8")
         segments, _ = model.transcribe(str(audio_path))
-        return " ".join(seg.text for seg in segments)
+        return " ".join(seg.text for seg in segments), info
 
 
 def fetch_github_trending() -> list:

@@ -45,8 +45,11 @@ def _generate(prompt: str, role: str = "main") -> str:
     return generate(prompt, model=_ROLE_MODELS[role])
 
 
-def summarize_video(transcript: str, chapters: list = None) -> str:
-    """유튜브 영상 자막 → 옵시디언 노트. main role (sonnet)."""
+def summarize_video(transcript: str, chapters: list = None, caption: str = None) -> str:
+    """영상 자막 → 옵시디언 노트. main role (sonnet).
+
+    caption: 인스타 릴스처럼 정보가 게시글 본문에 몰린 영상의 본문. 있으면 자막과 함께 넣는다.
+    """
     if chapters:
         content = "\n\n".join(
             f"[{ch['title']}]\n{ch['transcript']}"
@@ -55,11 +58,13 @@ def summarize_video(transcript: str, chapters: list = None) -> str:
     else:
         content = transcript[:40000]
 
-    prompt = f"""다음 유튜브 자막을 읽고 한국어 옵시디언 노트를 작성해줘. 제목은 쓰지 마. ### 1. 개요 부터 시작해.
+    caption_block = f"\n## 게시글 본문\n{caption[:5000]}\n" if caption else ""
+
+    prompt = f"""다음 영상 자막을 읽고 한국어 옵시디언 노트를 작성해줘. 제목은 쓰지 마. ### 1. 개요 부터 시작해.
 
 ## 자막
 {content}
-
+{caption_block}
 ## 참고: 잘 작성된 노트 예시
 {_NOTE_EXAMPLE}
 

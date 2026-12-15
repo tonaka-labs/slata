@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import os
+import subprocess
+import sys
 import yaml
 import logging
 import logging.handlers
@@ -24,6 +26,33 @@ _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s")
 logging.basicConfig(level=logging.INFO, handlers=[_handler])
 
 
+BOT_LAUNCHD_LABEL = "com.tonaka.slata-bot"
+
+
+def update_yt_dlp():
+    """yt-dlp 를 최신으로 올리고, 버전이 바뀌면 봇을 다시 띄운다.
+
+    인스타·유튜브는 막는 방식을 자주 바꿔서 yt-dlp 가 낡으면 릴스 받기가 먼저 깨진다(#4).
+    봇은 상주 프로세스라 이미 불러온 yt-dlp 를 계속 쓰므로, 새 버전을 쓰려면 재시작이 필요하다.
+    """
+    def version():
+        r = subprocess.run([sys.executable, "-c", "import yt_dlp;print(yt_dlp.version.__version__)"],
+                           capture_output=True, text=True)
+        return r.stdout.strip()
+
+    try:
+        before = version()
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "yt-dlp"],
+                       check=True, capture_output=True, timeout=180)
+        after = version()
+        if after and after != before:
+            logging.info(f"yt-dlp {before} → {after}, 봇 재시작")
+            subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{BOT_LAUNCHD_LABEL}"],
+                           capture_output=True, timeout=30)
+    except Exception as e:
+        logging.warning(f"yt-dlp 업데이트 실패: {e}")
+
+
 def main():
     config_path = Path(__file__).parent / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
@@ -32,6 +61,7 @@ def main():
     today = datetime.now().strftime("%Y-%m-%d")
 
     logging.info("Daily digest 시작")
+    update_yt_dlp()
 
     kept, dropped = archive_past_quarters()
     if kept or dropped:
