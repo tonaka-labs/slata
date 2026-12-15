@@ -2,12 +2,17 @@ import re
 import requests
 import os
 from youtube_transcript_api import YouTubeTranscriptApi
-from src.fetcher import _get_transcript, _transcribe_audio
+from src.fetcher import _get_transcript, _transcribe_audio, transcribe_url
 from src.summarizer import summarize_video
 from src.intake import process, absorb
 
 YOUTUBE_PATTERN = re.compile(
     r"(?:https?://)?(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})"
+)
+
+
+INSTAGRAM_PATTERN = re.compile(
+    r"(?:https?://)?(?:www\.)?instagram\.com/(?:reel|reels|p)/([A-Za-z0-9_-]+)"
 )
 
 
@@ -68,6 +73,9 @@ def handle_message(message: dict, config: dict):
 
     video_id = extract_video_id(text)
     if not video_id:
+        reel = INSTAGRAM_PATTERN.search(text)
+        if reel:
+            _handle_instagram(chat_id, reel.group(1), config)
         return
 
     _reply(chat_id, "링크 수신")
@@ -102,6 +110,34 @@ def handle_message(message: dict, config: dict):
         _reply(chat_id, "분석/요약 중...")
 
     summary = summarize_video(transcript=transcript, chapters=chapters or None)
+    _finish(chat_id, title, summary, url)
+
+
+def _handle_instagram(chat_id: str, shortcode: str, config: dict):
+    url = f"https://www.instagram.com/reel/{shortcode}/"
+    _reply(chat_id, "릴스 수신, 오디오 분석 중...")
+
+    try:
+        transcript, info = transcribe_url(url, config["digest"].get("whisper_model", "medium"))
+    except Exception as e:
+        # 인스타가 막으면 yt-dlp 가 낡았을 가능성이 크다(이슈 #4).
+        _reply(chat_id, f"릴스를 가져오지 못했습니다: `{str(e)[:300]}`")
+        return
+
+    caption = (info.get("description") or "").strip()
+    if not transcript.strip() and not caption:
+        _reply(chat_id, "내용을 가져올 수 없는 릴스입니다.")
+        return
+
+    first_line = next((line.strip() for line in caption.splitlines() if line.strip()), "")
+    title = first_line[:60] or info.get("title") or shortcode
+
+    _reply(chat_id, "분석/요약 중...")
+    summary = summarize_video(transcript=transcript, caption=caption or None)
+    _finish(chat_id, title, summary, url)
+
+
+def _finish(chat_id: str, title: str, summary: str, url: str):
     r = process(title=title, summary=summary, url=url)
     absorb(r["items"])
     parts = []
